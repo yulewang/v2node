@@ -2,11 +2,11 @@ package core
 
 import (
 	"encoding/json"
-	"log"
 	"net"
 	"os"
 	"strings"
 
+	log "github.com/sirupsen/logrus"
 	panel "github.com/wyx2685/v2node/api/v2board"
 	"github.com/xtls/xray-core/app/dns"
 	"github.com/xtls/xray-core/app/router"
@@ -176,11 +176,16 @@ func GetCustomConfig(infos []*panel.NodeInfo) (*dns.Config, []*xray.OutboundHand
 					raw, _ := json.Marshal(rule)
 					coreRouterConfig.RuleList = append(coreRouterConfig.RuleList, raw)
 					if !hasOutboundWithTag(coreOutboundConfig, outbound.Tag) {
-						if custom, err := outbound.Build(); err == nil {
-							coreOutboundConfig = append(coreOutboundConfig, custom)
+						custom, err := outbound.Build()
+						if err != nil {
+							log.WithError(err).WithField("outbound", outbound.Tag).Error("Failed to build outbound")
+							continue
 						}
+						coreOutboundConfig = append(coreOutboundConfig, custom)
 					}
 				}
+			default:
+				continue
 			}
 		}
 	}
