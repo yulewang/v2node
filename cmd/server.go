@@ -6,7 +6,9 @@ import (
 	_ "net/http/pprof"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 
 	log "github.com/sirupsen/logrus"
@@ -16,6 +18,53 @@ import (
 	"github.com/wyx2685/v2node/limiter"
 	"github.com/wyx2685/v2node/node"
 )
+
+func ensureLogDir(path string) {
+	p := strings.TrimSpace(path)
+	if p == "" || strings.EqualFold(p, "none") {
+		return
+	}
+	dir := filepath.Dir(p)
+	if dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			log.WithFields(log.Fields{"dir": dir, "err": err}).Warn("Create log directory failed")
+		}
+	}
+}
+
+func applyLogConfig(cfg conf.LogConfig) {
+	switch strings.ToLower(strings.TrimSpace(cfg.Level)) {
+	case "debug":
+		log.SetLevel(log.DebugLevel)
+	case "info":
+		log.SetLevel(log.InfoLevel)
+	case "warn", "warning":
+		log.SetLevel(log.WarnLevel)
+	case "error":
+		log.SetLevel(log.ErrorLevel)
+	}
+
+	ensureLogDir(cfg.Access)
+	ensureLogDir(cfg.Output)
+
+	outPath := strings.TrimSpace(cfg.Output)
+	if outPath != "" && !strings.EqualFold(outPath, "none") {
+		f, err := os.OpenFile(outPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+		if err != nil {
+			log.WithField("err", err).Error("Open log file failed, using stdout instead")
+			return
+		}
+		if oldWriter, ok := log.StandardLogger().Out.(*os.File); ok && oldWriter != os.Stdout && oldWriter != os.Stderr {
+			_ = oldWriter.Close()
+		}
+		log.SetOutput(f)
+	} else {
+		if oldWriter, ok := log.StandardLogger().Out.(*os.File); ok && oldWriter != os.Stdout && oldWriter != os.Stderr {
+			_ = oldWriter.Close()
+		}
+		log.SetOutput(os.Stdout)
+	}
+}
 
 var (
 	config string
@@ -52,23 +101,7 @@ func serverHandle(_ *cobra.Command, _ []string) {
 		log.WithField("err", err).Error("Load config file failed")
 		return
 	}
-	switch c.LogConfig.Level {
-	case "debug":
-		log.SetLevel(log.DebugLevel)
-	case "info":
-		log.SetLevel(log.InfoLevel)
-	case "warn", "warning":
-		log.SetLevel(log.WarnLevel)
-	case "error":
-		log.SetLevel(log.ErrorLevel)
-	}
-	if c.LogConfig.Output != "" {
-		f, err := os.OpenFile(c.LogConfig.Output, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
-		if err != nil {
-			log.WithField("err", err).Error("Open log file failed, using stdout instead")
-		}
-		log.SetOutput(f)
-	}
+	applyLogConfig(c.LogConfig)
 	// Enable pprof if configured
 	if c.PprofPort != 0 {
 		go func() {
@@ -158,28 +191,7 @@ func reload(config string, nodes **node.Node, v2core **core.V2Core) error {
 		return err
 	}
 
-	switch newConf.LogConfig.Level {
-	case "debug":
-		log.SetLevel(log.DebugLevel)
-	case "info":
-		log.SetLevel(log.InfoLevel)
-	case "warn", "warning":
-		log.SetLevel(log.WarnLevel)
-	case "error":
-		log.SetLevel(log.ErrorLevel)
-	}
-	if newConf.LogConfig.Output != "" {
-		f, err := os.OpenFile(newConf.LogConfig.Output, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
-		if err != nil {
-			log.WithField("err", err).Error("Open log file failed, using stdout instead")
-		} else {
-			// 关闭旧的日志文件（如果是文件）
-			if oldWriter, ok := log.StandardLogger().Out.(*os.File); ok && oldWriter != os.Stdout && oldWriter != os.Stderr {
-				oldWriter.Close()
-			}
-			log.SetOutput(f)
-		}
-	}
+	applyLogConfig(newConf.LogConfig)
 
 	newNodes, err := node.New(newConf.NodeConfigs)
 	if err != nil {

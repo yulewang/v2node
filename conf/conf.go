@@ -33,9 +33,9 @@ type NodeConfig struct {
 func New() *Conf {
 	return &Conf{
 		LogConfig: LogConfig{
-			Level:  "info",
-			Output: "",
-			Access: "none",
+			Level:  "warning",
+			Output: "/var/log/v2node/error.log",
+			Access: "/var/log/v2node/access.log",
 		},
 	}
 }
